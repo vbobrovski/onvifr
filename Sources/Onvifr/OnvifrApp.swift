@@ -12,6 +12,10 @@ struct OnvifrApp: App {
         // Игнорируем сигнал и полагаемся на EPIPE в `send`: камера может
         // пропасть в любой момент, это штатная ситуация, а не авария.
         signal(SIGPIPE, SIG_IGN)
+
+        if DemoMode.snapshotPath != nil {
+            DemoMode.scheduleSnapshot()
+        }
     }
 
     var body: some Scene {

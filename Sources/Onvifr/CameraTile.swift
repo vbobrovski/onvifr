@@ -14,10 +14,15 @@ struct CameraTile: View {
         ZStack {
             Color.black
 
-            VideoSurface(layer: player.displayLayer)
-                .opacity(player.isLive ? 1 : 0)
+            // В демо-режиме вместо потока — нарисованный кадр: подключаться некуда.
+            if DemoMode.isEnabled {
+                DemoFrame(seed: DemoFrame.seed(for: camera.name))
+            } else {
+                VideoSurface(layer: player.displayLayer)
+                    .opacity(player.isLive ? 1 : 0)
+            }
 
-            if !player.isLive {
+            if !player.isLive && !DemoMode.isEnabled {
                 StatusOverlay(status: player.status, detail: player.detail)
             }
 
@@ -87,6 +92,7 @@ struct CameraTile: View {
     }
 
     private var dotColor: Color {
+        if DemoMode.isEnabled { return .green }
         switch player.status {
         case .live: return .green
         case .connecting: return .yellow

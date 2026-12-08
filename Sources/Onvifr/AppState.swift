@@ -26,9 +26,10 @@ final class AppState: ObservableObject {
 
     private var cancellables = Set<AnyCancellable>()
 
-    init(store: CameraStore = CameraStore()) {
-        self.store = store
-        store.$cameras
+    init(store: CameraStore? = nil) {
+        let resolved = store ?? (DemoMode.isEnabled ? DemoMode.makeStore() : CameraStore())
+        self.store = resolved
+        resolved.$cameras
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
                 self?.objectWillChange.send()
@@ -67,6 +68,9 @@ final class AppState: ObservableObject {
 
     /// Запускает видимые камеры и останавливает те, что ушли из кадра.
     func refreshPlayers() {
+        // В демо-режиме подключаться некуда и незачем: адреса выдуманные.
+        guard !DemoMode.isEnabled else { return }
+
         let visible = Set(visibleCameras.map { $0.id })
 
         for camera in store.cameras where visible.contains(camera.id) {
