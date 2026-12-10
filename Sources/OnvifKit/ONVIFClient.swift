@@ -292,6 +292,13 @@ public final class ONVIFClient {
                 return response
             }
 
+            // Камера (Hikvision и родственные) при включённом «только HTTPS»
+            // отвечает 403 и текстом «The ONVIF client may not support HTTPS
+            // mode» — это не отказ в доступе, а требование перейти на TLS.
+            if scheme.lowercased() != "https", isHttpsOnly(response) {
+                throw RTSPError.httpsRequired
+            }
+
             let rejected = response.statusCode == 401 || isNotAuthorized(response)
             guard rejected else {
                 // Любой другой код (5xx после повтора, 404 и т.п.) — наверх
@@ -319,6 +326,18 @@ public final class ONVIFClient {
             response = try post(to: url, action: action, body: body, digestPassword: digestPassword)
         }
         return response
+    }
+
+    /// Камера требует HTTPS: 403 (или 400) с упоминанием HTTPS-режима в теле.
+    /// Встречалось у Hikvision в виде «The ONVIF client may not support HTTPS mode.
+    /// Please check the client settings or disable HTTPS in the Device configuration».
+    private func isHttpsOnly(_ response: HTTPResponse) -> Bool {
+        guard response.statusCode == 403 || response.statusCode == 400 else { return false }
+        let text = response.bodyText.lowercased()
+        return text.contains("https mode")
+            || (text.contains("https") && text.contains("disable"))
+            || (text.contains("https") && text.contains("only"))
+            || (text.contains("https") && text.contains("not support"))
     }
 
     /// Устройство ответило «не авторизован», но кодом 400 и своим текстом.

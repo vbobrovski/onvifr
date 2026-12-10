@@ -699,6 +699,7 @@ try step("HTTP-клиент") { try testHTTPClientParse() }
 step("ONVIF безопасность") { testONVIFSecurity() }
 try step("ONVIF клиент") { try testONVIFClient() }
 try step("ONVIF повтор с открытым паролем") { try testONVIFRetryWithPlainPassword() }
+try step("ONVIF только HTTPS") { try testONVIFHttpsOnlyIsNotAuthFailure() }
 try step("ONVIF неверный пароль") { try testONVIFWrongPassword() }
 try step("ONVIF занятость") { try testONVIFBusyRetry() }
 try step("ONVIF понятная ошибка занятости") { try testONVIFBusyGivesClearError() }

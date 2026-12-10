@@ -2,6 +2,17 @@
 build/
 .build/
 
+# Android: собирается локально, в репозиторий не идёт
+android/local.properties
+android/.gradle/
+android/build/
+android/app/build/
+android/.kotlin/
+*.apk
+*.aab
+*.jks
+*.keystore
+
 # macOS
 .DS_Store
 ._*

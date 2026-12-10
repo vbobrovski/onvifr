@@ -38,6 +38,8 @@ struct ONVIFPanel: View {
     @State private var showManualAddress = false
     /// Панель уже восстановила сохранённый выбор — повторно не нужно.
     @State private var didRestore = false
+    /// Уже переключились на HTTPS без спроса — второй раз не пробуем.
+    @State private var didSwitchToHttps = false
 
     private enum Status: Equatable {
         case info(String)
@@ -316,6 +318,7 @@ struct ONVIFPanel: View {
         selectedAddress = nil
         selectedProfile = nil
         status = nil
+        didSwitchToHttps = false
         invalidateClient()
 
         DispatchQueue.global(qos: .userInitiated).async {
@@ -340,24 +343,31 @@ struct ONVIFPanel: View {
     /// поэтому добавляем его туда и выбираем — дальше всё как обычно.
     private func connectManually() {
         var host = manualHost.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let scheme = host.range(of: "://") {
-            host = String(host[scheme.upperBound...])
+        // Схема в вводе не мешает: https:// у камер чаще всего на 443.
+        var scheme = "http"
+        if let range = host.range(of: "://") {
+            let typed = String(host[host.startIndex..<range.lowerBound]).lowercased()
+            if typed == "https" { scheme = "https" }
+            host = String(host[range.upperBound...])
         }
         host = host.split(separator: "/").first.map(String.init) ?? host
         host = host.split(separator: ":").first.map(String.init) ?? host
         guard !host.isEmpty else { return }
 
+        let port = scheme == "https" ? 443 : onvifPort
         let device = DiscoveredDevice(
-            address: "http://\(host):\(onvifPort)/onvif/device_service",
+            address: "\(scheme)://\(host):\(port)/onvif/device_service",
             name: "",
             hardware: "",
             host: host
         )
         devices = [device]
         selectedAddress = device.address
+        onvifPort = port
         profiles = []
         selectedProfile = nil
         hasSearched = false
+        didSwitchToHttps = scheme == "https"
         loadProfiles()
     }
 
@@ -397,13 +407,39 @@ struct ONVIFPanel: View {
                     applyProfile(token: chosen)
                 }
             } catch {
-                let message = (error as? RTSPError)?.errorDescription ?? error.localizedDescription
+                let rtsp = error as? RTSPError
+                let httpsRequired = rtsp == .httpsRequired
+                let message = rtsp?.errorDescription ?? error.localizedDescription
                 DispatchQueue.main.async {
+                    // Камера попросила TLS — переключаемся и пробуем ещё раз.
+                    if httpsRequired, trySwitchToHttps() { return }
                     isFetching = false
                     status = .error("ONVIF: \(message)")
                 }
             }
         }
+    }
+
+    /// Камера потребовала TLS: переводим её адрес на https (порт 443) и делаем
+    /// ещё одну попытку. Один раз: если и по TLS не выйдет — показываем ошибку.
+    /// Вызывать только из главного потока: меняет состояние интерфейса.
+    private func trySwitchToHttps() -> Bool {
+        guard !didSwitchToHttps, let device = selectedDevice else { return false }
+        guard device.scheme != "https" else { return false }
+        didSwitchToHttps = true
+
+        let secure = DiscoveredDevice(
+            address: "https://\(device.host):443/onvif/device_service",
+            name: device.name,
+            hardware: device.hardware,
+            host: device.host
+        )
+        devices = devices.map { $0.address == device.address ? secure : $0 }
+        invalidateClient()
+        onvifPort = 443
+        // `onChange` на адресе перезагрузит профили уже по https.
+        selectedAddress = secure.address
+        return true
     }
 
     /// Забирает адрес выбранного потока (`GetStreamUri`) и отдаёт его редактору.

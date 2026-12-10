@@ -29,11 +29,20 @@ final class FakeONVIFServer {
     /// Отвечать на все запросы «400 Sender not Authorized» — так ведёт себя
     /// Dahua NVR при неверном пароле (а не 401).
     private var alwaysNotAuthorized: Bool
+    /// Отвечать 403 «HTTPS mode» на всё — так ведёт себя Hikvision, когда в нём
+    /// включён только HTTPS.
+    private var httpsOnly: Bool
 
-    init(rejectionsLeft: Int = 0, busyLeft: Int = 0, alwaysNotAuthorized: Bool = false) throws {
+    init(
+        rejectionsLeft: Int = 0,
+        busyLeft: Int = 0,
+        alwaysNotAuthorized: Bool = false,
+        httpsOnly: Bool = false
+    ) throws {
         self.rejectionsLeft = rejectionsLeft
         self.busyLeft = busyLeft
         self.alwaysNotAuthorized = alwaysNotAuthorized
+        self.httpsOnly = httpsOnly
 
         let fd = socket(AF_INET, SOCK_STREAM, 0)
         guard fd >= 0 else { throw NSError(domain: "fake-onvif", code: 1) }
@@ -136,7 +145,21 @@ final class FakeONVIFServer {
         let busy = busyLeft > 0
         if busy { busyLeft -= 1 }
         let notAuthorized = alwaysNotAuthorized
+        let https = httpsOnly
         lock.unlock()
+
+        if https {
+            respond(
+                client,
+                status: 403,
+                body: Self.fault(
+                    "The ONVIF client may not support HTTPS mode. "
+                        + "Please check the client settings or disable HTTPS in the Device "
+                        + "configuration settings and try again."
+                )
+            )
+            return
+        }
 
         if notAuthorized {
             respond(client, status: 400, body: Self.fault("Sender not Authorized"))
@@ -584,6 +607,29 @@ func testONVIFClient() throws {
         t.equal(digestBase64, expected, "ONVIF: дайджест сходится с nonce, created и паролем")
     } else {
         t.fail("ONVIF: не удалось разобрать WS-Security из запроса")
+    }
+}
+
+func testONVIFHttpsOnlyIsNotAuthFailure() throws {
+    // Hikvision с включённым «только HTTPS» отвечает 403 и текстом про HTTPS.
+    // Это не отказ в пароле: клиент должен сказать, что нужен TLS.
+    let server = try FakeONVIFServer(httpsOnly: true)
+    server.start()
+    defer { server.stop() }
+
+    let client = ONVIFClient(host: "127.0.0.1", port: Int(server.port),
+                             username: "admin", password: "secret", timeout: 5)
+
+    do {
+        _ = try client.deviceInformation()
+        t.fail("ONVIF: камера «только HTTPS» должна давать httpsRequired")
+    } catch let error as RTSPError {
+        t.equal(error, .httpsRequired, "ONVIF: 403 «HTTPS mode» → httpsRequired, а не отказ в пароле")
+        t.check(error.errorDescription?.contains("HTTPS") == true,
+                "ONVIF: текст ошибки объясняет HTTPS",
+                error.errorDescription ?? "")
+    } catch {
+        t.fail("ONVIF: неожиданная ошибка", "\(error)")
     }
 }
 

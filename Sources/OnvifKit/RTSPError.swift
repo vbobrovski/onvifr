@@ -8,6 +8,8 @@ public enum RTSPError: Error, LocalizedError, Equatable {
     case serverError(String)
     case unsupported(String)
     case badResponse(String)
+    /// Камера принимает ONVIF только по TLS, а мы постучались по HTTP.
+    case httpsRequired
 
     public var errorDescription: String? {
         switch self {
@@ -25,6 +27,9 @@ public enum RTSPError: Error, LocalizedError, Equatable {
             return "Не поддерживается: \(detail)"
         case .badResponse(let detail):
             return "Некорректный ответ: \(detail)"
+        case .httpsRequired:
+            return "Камера принимает ONVIF только по HTTPS. Включите «HTTP & HTTPS» "
+                + "в настройках сети камеры или укажите адрес через https://"
         }
     }
 }
